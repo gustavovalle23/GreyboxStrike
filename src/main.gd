@@ -27,7 +27,7 @@ var hud
 var player
 var actors: Array = []
 var mode := "play"
-var stats := {"kills": 0, "shots": 0, "rounds": 0}
+var stats := {"kills": 0, "shots": 0, "rounds": 0, "growths": 0, "max_size": 1.0}
 var sim_frames := 0
 var trace := false
 const SIM_LIMIT := 60 * 60 * 5
@@ -107,6 +107,8 @@ func _start_round() -> void:
 
 func _physics_process(delta: float) -> void:
 	var event: String = rules.tick(delta)
+	for a in actors:
+		stats.max_size = maxf(stats.max_size, a.size)
 	if mode == "simulate":
 		if trace and sim_frames % 300 == 0:
 			_trace()
@@ -203,9 +205,16 @@ func _damage(shooter, target, zone: String) -> void:
 		return
 	shooter.kills += 1
 	stats.kills += 1
+	var level_before: int = shooter.growth.level()
+	shooter.growth.add_kill()
 	target.die()
+	var grew: bool = shooter.growth.level() > level_before
+	if grew:
+		stats.growths += 1
 	if hud:
 		hud.kill(shooter, target, zone)
+		if grew:
+			hud.grew(shooter)
 	if rules.kill(target.actor_id) == "round_over":
 		_round_over()
 
@@ -228,7 +237,7 @@ func _trace() -> void:
 
 
 func _finish_simulation() -> void:
-	print("simulação: rodada %d terminou, vencedor=%s, abates=%d, tiros=%d" % [rules.round_number, rules.winner, stats.kills, stats.shots])
+	print("simulação: rodada %d terminou, vencedor=%s, abates=%d, tiros=%d, crescimentos=%d, maior=%.2f×" % [rules.round_number, rules.winner, stats.kills, stats.shots, stats.growths, stats.max_size])
 	if stats.rounds >= 2:
 		print("simulação: ok")
 		get_tree().quit(0)

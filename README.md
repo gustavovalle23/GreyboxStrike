@@ -18,13 +18,14 @@ WASD mover · mouse mirar · clique atirar · Shift andar devagar · Ctrl/C agac
 - 3 s congelado no início da rodada, 1:55 de rodada. Vence quem eliminar o outro time; no tempo, vence quem tiver mais gente viva (igual = empate).
 - Primeiro a 5 rodadas vence a partida.
 - Fuzil: 30 de dano, 4 tiros no corpo, 1 na cabeça (×4), pernas ×0,75. Pente de 30, reserva de 90.
+- Crescimento: a partir do 3º abate na mesma rodada o combatente cresce (1,2× → 1,35× → 1,5×). Fica com corpo e cabeça maiores, mais alto que as coberturas baixas e mais lento (70% da velocidade em 1,5×). Só cresce se couber no lugar onde está, e volta ao normal na rodada seguinte.
 - A mira abre com a rajada, ao andar e no ar, e fecha agachado. A cruz da mira mostra isso.
 
 ## Estrutura
 ```
 content/            dados: mapas (content/maps) e armas
 src/main.gd         monta o mundo, rodadas, tiros, visão dos bots
-src/core/           regras puras: vida, arma, rodadas, controles, smoke
+src/core/           regras puras: vida, arma, crescimento, rodadas, controles, smoke
 src/ai/             cérebro dos bots e grafo de navegação
 src/world/          montagem do mapa, validação geométrica, efeitos
 src/actors/         combatente base, jogador (FPS) e bot

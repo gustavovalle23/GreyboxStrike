@@ -95,13 +95,21 @@ func message(text: String, team: String = "", duration: float = 3.0) -> void:
 
 
 func kill(killer, victim, zone: String) -> void:
-	var l := Label.new()
 	var tag := "  [cabeça]" if zone == "head" else ""
-	l.text = "%s  ▸  %s%s" % [killer.display_name, victim.display_name, tag]
+	_feed_line("%s  ▸  %s%s" % [killer.display_name, victim.display_name, tag], killer.team)
+
+
+func grew(actor) -> void:
+	_feed_line("%s cresceu  ▲ %.2f×" % [actor.display_name, actor.growth.target_size()], actor.team)
+
+
+func _feed_line(text: String, team: String) -> void:
+	var l := Label.new()
+	l.text = text
 	l.add_theme_font_size_override("font_size", 18)
 	l.add_theme_constant_override("outline_size", 5)
 	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-	l.modulate = TEAM_COLORS[killer.team]
+	l.modulate = TEAM_COLORS[team]
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	feed.add_child(l)
 	feed_items.append({"node": l, "left": FEED_TIME})
@@ -118,6 +126,8 @@ func damaged(amount: float) -> void:
 
 func refresh(player, rules, actors: Array, show_board: bool, delta: float) -> void:
 	hp_label.text = "+ %d" % ceili(player.health.hp)
+	if player.size > 1.0:
+		hp_label.text += "   ▲ %.2f×" % player.size
 	hp_label.modulate = Color(1, 0.4, 0.4) if player.health.hp < 30 else Color.WHITE
 	var w = player.weapon
 	ammo_label.text = ("recarregando…" if w.is_reloading() else "%d / %d" % [w.ammo, w.reserve])

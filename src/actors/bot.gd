@@ -33,6 +33,7 @@ func respawn(pos: Vector3, yaw: float) -> void:
 
 func _physics_process(delta: float) -> void:
 	weapon.tick(delta)
+	update_growth(delta)
 	if not is_alive():
 		return
 	sight_left -= delta
@@ -48,9 +49,9 @@ func _physics_process(delta: float) -> void:
 		var to: Vector3 = decision.move - global_position
 		to.y = 0
 		if to.length() > 0.05:
-			desired = to.normalized() * SPEED
+			desired = to.normalized() * SPEED * speed_factor()
 	elif can_act() and decision.get("strafe", 0) != 0:
-		desired = global_basis.x * STRAFE_SPEED * decision.strafe
+		desired = global_basis.x * STRAFE_SPEED * speed_factor() * decision.strafe
 	aim_error = decision.get("error", brain.aim_error)
 	velocity.x = move_toward(velocity.x, desired.x, ACCEL * delta)
 	velocity.z = move_toward(velocity.z, desired.z, ACCEL * delta)
@@ -80,4 +81,4 @@ func _try_fire() -> void:
 	weapon.fire()
 	var b := global_basis
 	var dir := to_target + b.x * rng.randf_range(-s, s) + b.y * rng.randf_range(-s, s)
-	game.shoot(self, eye_position(), dir.normalized(), global_position + Vector3(0, 1.2, 0) + forward() * 0.8)
+	game.shoot(self, eye_position(), dir.normalized(), global_position + Vector3(0, 1.2 * size, 0) + forward() * 0.8)

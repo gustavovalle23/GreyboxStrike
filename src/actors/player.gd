@@ -72,6 +72,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	weapon.tick(delta)
 	muzzle_light.light_energy = maxf(0.0, muzzle_light.light_energy - delta * 40.0)
+	update_growth(delta)
 	if not is_alive():
 		camera.position.y = lerpf(camera.position.y, 0.35, 4.0 * delta)
 		camera.rotation.z = lerpf(camera.rotation.z, 0.5, 4.0 * delta)
@@ -88,6 +89,7 @@ func _physics_process(delta: float) -> void:
 		speed = SPEED_CROUCH
 	elif Input.is_action_pressed("walk"):
 		speed = SPEED_WALK
+	speed *= speed_factor()
 	var accel := ACCEL if is_on_floor() else AIR_ACCEL
 	velocity.x = move_toward(velocity.x, wish.x * speed, accel * delta)
 	velocity.z = move_toward(velocity.z, wish.z * speed, accel * delta)
@@ -105,7 +107,7 @@ func _physics_process(delta: float) -> void:
 				_fire()
 	recoil = move_toward(recoil, 0.0, 2.5 * delta)
 	kick = move_toward(kick, 0.0, 0.6 * delta)
-	camera.position.y = lerpf(camera.position.y, CROUCH_EYE if crouching else EYE_HEIGHT, 12.0 * delta)
+	camera.position.y = lerpf(camera.position.y, (CROUCH_EYE if crouching else EYE_HEIGHT) * size, 12.0 * delta)
 	camera.rotation = Vector3(pitch + recoil, 0, 0)
 	var reload_dip := 0.15 if weapon.is_reloading() else 0.0
 	viewmodel.position = Vector3(0.22, -0.2 - reload_dip, -0.45 + kick)

@@ -3,6 +3,7 @@ extends CharacterBody3D
 const Health = preload("res://src/core/health.gd")
 const WeaponState = preload("res://src/core/weapon_state.gd")
 const Weapons = preload("res://content/weapons.gd")
+const Growth = preload("res://src/core/growth.gd")
 
 const LAYER_WORLD := 1
 const LAYER_ACTORS := 2
@@ -11,6 +12,11 @@ const CHEST_HEIGHT := 1.15
 const HEAD_SHAPE := 1
 const LEGS_HEIGHT := 0.6
 const GRAVITY := 14.0
+const BODY_RADIUS := 0.4
+const BODY_HEIGHT := 1.45
+const HEAD_RADIUS := 0.21
+const HEAD_Y := 1.63
+const GROW_LIFT := 0.05
 const TEAM_COLORS := {"blue": Color(0.25, 0.45, 0.85), "red": Color(0.85, 0.3, 0.25)}
 
 var actor_id := ""
@@ -23,6 +29,12 @@ var frozen := true
 var kills := 0
 var deaths := 0
 var visual: Node3D
+var growth = Growth.new()
+var size := 1.0
+var body_capsule: CapsuleShape3D
+var body_shape: CollisionShape3D
+var head_sphere: SphereShape3D
+var head_shape: CollisionShape3D
 
 
 func setup(id: String, team_name: String, label: String, main: Node) -> void:
@@ -35,19 +47,49 @@ func setup(id: String, team_name: String, label: String, main: Node) -> void:
 	collision_layer = LAYER_ACTORS
 	collision_mask = LAYER_WORLD | LAYER_ACTORS
 	floor_snap_length = 0.3
-	var body := CollisionShape3D.new()
-	var capsule := CapsuleShape3D.new()
-	capsule.radius = 0.4
-	capsule.height = 1.45
-	body.shape = capsule
-	body.position.y = 0.725
-	add_child(body)
-	var head := CollisionShape3D.new()
-	var sphere := SphereShape3D.new()
-	sphere.radius = 0.21
-	head.shape = sphere
-	head.position.y = 1.63
-	add_child(head)
+	body_shape = CollisionShape3D.new()
+	body_capsule = CapsuleShape3D.new()
+	body_shape.shape = body_capsule
+	add_child(body_shape)
+	head_shape = CollisionShape3D.new()
+	head_sphere = SphereShape3D.new()
+	head_shape.shape = head_sphere
+	add_child(head_shape)
+	apply_size(1.0)
+
+
+func apply_size(value: float) -> void:
+	size = value
+	body_capsule.radius = BODY_RADIUS * value
+	body_capsule.height = BODY_HEIGHT * value
+	body_shape.position.y = BODY_HEIGHT * value / 2.0
+	head_sphere.radius = HEAD_RADIUS * value
+	head_shape.position.y = HEAD_Y * value
+
+
+func fits_size(value: float) -> bool:
+	var top := (HEAD_Y + HEAD_RADIUS) * value
+	var probe := CapsuleShape3D.new()
+	probe.radius = BODY_RADIUS * value
+	probe.height = top - GROW_LIFT
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = probe
+	query.transform = Transform3D(Basis(), global_position + Vector3(0, GROW_LIFT + probe.height / 2.0, 0))
+	query.collision_mask = LAYER_WORLD | LAYER_ACTORS
+	query.exclude = [get_rid()]
+	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
+
+
+func update_growth(delta: float) -> void:
+	var target: float = growth.target_size()
+	if target > size and is_alive() and fits_size(target):
+		apply_size(target)
+	if visual:
+		visual.scale = visual.scale.lerp(Vector3.ONE * size, minf(1.0, 6.0 * delta))
+
+
+func speed_factor() -> float:
+	return Growth.speed_factor(size)
 
 
 func build_body_visual() -> void:
@@ -101,11 +143,11 @@ func can_act() -> bool:
 
 
 func eye_position() -> Vector3:
-	return global_position + Vector3(0, EYE_HEIGHT, 0)
+	return global_position + Vector3(0, EYE_HEIGHT * size, 0)
 
 
 func chest_position() -> Vector3:
-	return global_position + Vector3(0, CHEST_HEIGHT, 0)
+	return global_position + Vector3(0, CHEST_HEIGHT * size, 0)
 
 
 func forward() -> Vector3:
@@ -115,7 +157,7 @@ func forward() -> Vector3:
 func hit_zone(shape_index: int, hit_y: float) -> String:
 	if shape_index == HEAD_SHAPE:
 		return "head"
-	if hit_y - global_position.y < LEGS_HEIGHT:
+	if hit_y - global_position.y < LEGS_HEIGHT * size:
 		return "legs"
 	return "body"
 
@@ -142,6 +184,9 @@ func respawn(pos: Vector3, yaw: float) -> void:
 	weapon.refill()
 	collision_layer = LAYER_ACTORS
 	frozen = true
+	growth.reset()
+	apply_size(1.0)
 	if visual:
 		visual.rotation = Vector3.ZERO
 		visual.position = Vector3.ZERO
+		visual.scale = Vector3.ONE
