@@ -1,0 +1,5 @@
+.godot/
+.tools/
+smoke/
+*.import
+.DS_Store
