@@ -1,0 +1,47 @@
+extends RefCounted
+
+const DATA := {
+	"id": "warehouse",
+	"name": "Armazém",
+	"half_extents": Vector2(32, 24),
+	"wall_height": 6.0,
+	"boxes": [
+		{"at": Vector3(0, 0, -8), "size": Vector3(30, 4, 1.5), "kind": "wall"},
+		{"at": Vector3(0, 0, 8), "size": Vector3(30, 4, 1.5), "kind": "wall"},
+		{"at": Vector3(0, 0, 0), "size": Vector3(4, 2, 4), "kind": "crate"},
+		{"at": Vector3(0, 2, 0), "size": Vector3(2, 1, 2), "kind": "crate"},
+		{"at": Vector3(-10, 0, -3), "size": Vector3(1.2, 5, 1.2), "kind": "pillar"},
+		{"at": Vector3(10, 0, -3), "size": Vector3(1.2, 5, 1.2), "kind": "pillar"},
+		{"at": Vector3(-6, 0, -16), "size": Vector3(2, 1.2, 2), "kind": "crate"},
+		{"at": Vector3(8, 0, -14), "size": Vector3(3, 2.4, 3), "kind": "crate"},
+		{"at": Vector3(6, 0, 16), "size": Vector3(2, 1.2, 2), "kind": "crate"},
+		{"at": Vector3(-8, 0, 14), "size": Vector3(3, 2.4, 3), "kind": "crate"},
+		{"at": Vector3(-24, 0, -20), "size": Vector3(4, 3, 3), "kind": "crate"},
+		{"at": Vector3(24, 0, 20), "size": Vector3(4, 3, 3), "kind": "crate"},
+	],
+	"spawns": {
+		"blue": [Vector3(-26, 0, 0), Vector3(-26, 0, -3), Vector3(-26, 0, 3), Vector3(-28, 0, -1.5), Vector3(-28, 0, 1.5)],
+		"red": [Vector3(26, 0, 0), Vector3(26, 0, 3), Vector3(26, 0, -3), Vector3(28, 0, 1.5), Vector3(28, 0, -1.5)],
+	},
+	"nodes": [
+		Vector3(-26, 0, 0),
+		Vector3(-18, 0, -16),
+		Vector3(0, 0, -20),
+		Vector3(18, 0, -16),
+		Vector3(26, 0, 0),
+		Vector3(-16, 0, 0),
+		Vector3(0, 0, 5),
+		Vector3(16, 0, 0),
+		Vector3(-18, 0, 16),
+		Vector3(0, 0, 20),
+		Vector3(18, 0, 16),
+	],
+	"links": [
+		[0, 1], [1, 2], [2, 3], [3, 4],
+		[0, 5], [5, 6], [6, 7], [7, 4],
+		[0, 8], [8, 9], [9, 10], [10, 4],
+		[1, 5], [5, 8], [3, 7], [7, 10],
+	],
+	"base_nodes": {"blue": 0, "red": 4},
+	"lane_nodes": [2, 6, 9],
+}
