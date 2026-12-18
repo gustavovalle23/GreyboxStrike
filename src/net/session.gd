@@ -129,9 +129,21 @@ func client_state(round_number: int, pos: Vector3, yaw: float) -> void:
 
 
 @rpc("any_peer", "reliable")
-func request_shot(from: Vector3, dir: Vector3, muzzle: Vector3) -> void:
+func request_shot(from: Vector3, dir: Vector3, muzzle: Vector3, weapon_id: String) -> void:
 	if is_host():
-		main.net_request_shot(multiplayer.get_remote_sender_id(), from, dir, muzzle)
+		main.net_request_shot(multiplayer.get_remote_sender_id(), from, dir, muzzle, weapon_id)
+
+
+@rpc("any_peer", "reliable")
+func request_buy(item: String) -> void:
+	if is_host():
+		main.net_request_buy(multiplayer.get_remote_sender_id(), item)
+
+
+@rpc("any_peer", "reliable")
+func request_throw(kind: String, origin: Vector3, vel: Vector3) -> void:
+	if is_host():
+		main.net_request_throw(multiplayer.get_remote_sender_id(), kind, origin, vel)
 
 
 @rpc("any_peer", "reliable")
@@ -151,8 +163,23 @@ func shot_fx(shooter_id: String, muzzle: Vector3, end: Vector3, hit_pos: Vector3
 
 
 @rpc("authority", "reliable")
-func kill_event(shooter_id: String, target_id: String, zone: String, grew_to: float) -> void:
-	main.net_kill(shooter_id, target_id, zone, grew_to)
+func kill_event(shooter_id: String, target_id: String, zone: String, grew_to: float, weapon_id: String) -> void:
+	main.net_kill(shooter_id, target_id, zone, grew_to, weapon_id)
+
+
+@rpc("authority", "reliable")
+func loadout_event(primary_id: String, he: int, flash: int) -> void:
+	main.net_loadout(primary_id, he, flash)
+
+
+@rpc("authority", "reliable")
+func grenade_event(grenade_id: int, kind: String, thrower_id: String, team: String, origin: Vector3, vel: Vector3) -> void:
+	main.net_grenade(grenade_id, kind, thrower_id, team, origin, vel)
+
+
+@rpc("authority", "reliable")
+func detonate_event(grenade_id: int, kind: String, pos: Vector3) -> void:
+	main.net_detonate(grenade_id, kind, pos)
 
 
 @rpc("authority", "reliable")

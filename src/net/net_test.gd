@@ -15,6 +15,7 @@ var quit_in := -1
 var puppet_start := Vector3.INF
 var puppet_travel := 0.0
 var finished := false
+var threw := false
 
 
 func _ready() -> void:
@@ -55,9 +56,14 @@ func _drive_client() -> void:
 		Input.action_press("fire")
 	elif live_frames == MOVE_FRAMES + FIRE_FRAMES:
 		Input.action_release("fire")
+		main.buy("he")
+	elif live_frames > MOVE_FRAMES + FIRE_FRAMES and not threw and p.loadout.grenades.he > 0:
+		p.loadout.select("he")
+		p._throw()
+		threw = true
 	var s: Dictionary = main.net_stats
-	if live_frames > MOVE_FRAMES + FIRE_FRAMES and s.snapshots >= MIN_SNAPSHOTS and s.shot_fx > 0:
-		print("%s: snapshots=%d efeitos de tiro=%d" % [_label(), s.snapshots, s.shot_fx])
+	if threw and s.snapshots >= MIN_SNAPSHOTS and s.shot_fx > 0 and s.grenades_seen > 0 and p.money == 800 - 300:
+		print("%s: snapshots=%d efeitos de tiro=%d granadas vistas=%d dinheiro=%d" % [_label(), s.snapshots, s.shot_fx, s.grenades_seen, p.money])
 		main.net.bye.rpc_id(1)
 		quit_in = QUIT_DELAY_FRAMES
 
@@ -86,6 +92,10 @@ func _host_ok() -> String:
 		return "o cliente não se moveu no host (%.2f m)" % puppet_travel
 	if s.client_shots == 0:
 		return "nenhum tiro do cliente chegou"
+	if s.client_buys == 0:
+		return "nenhuma compra do cliente chegou"
+	if s.client_throws == 0:
+		return "nenhuma granada do cliente chegou"
 	return ""
 
 
@@ -94,7 +104,7 @@ func client_left(_peer: int) -> void:
 	if problem != "":
 		fail(problem)
 		return
-	print("%s: estados=%d tiros do cliente=%d deslocamento=%.1f m" % [_label(), main.net_stats.client_states, main.net_stats.client_shots, puppet_travel])
+	print("%s: estados=%d tiros=%d compras=%d granadas=%d deslocamento=%.1f m" % [_label(), main.net_stats.client_states, main.net_stats.client_shots, main.net_stats.client_buys, main.net_stats.client_throws, puppet_travel])
 	quit_in = QUIT_DELAY_FRAMES
 
 

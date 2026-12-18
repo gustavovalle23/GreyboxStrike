@@ -19,8 +19,9 @@ Guia do projeto: `README.md`.
 - GDScript tipado. Sem `class_name`: módulos são carregados com `preload`, para não depender do cache do editor.
 - Regras puras em `RefCounted` (`src/core`, `src/ai`, `src/world/map_check.gd`) e testadas em `tests/unit`. Nós (`src/actors`, `src/world/map_builder.gd`, `src/ui`) só aplicam as regras.
 - Multiplayer com a rede nativa do Godot (ENet, `@rpc`), sem addons. O host é a autoridade de rodadas, tiros, dano, crescimento e bots; cada cliente manda só a própria posição e os pedidos de tiro. Todo RPC fica em `src/net/session.gd`, e o `main.gd` só roda a lógica de partida quando não é cliente.
+- Renderizador Mobile, vsync desligado e limite de 240 FPS. Meta: no mínimo 120 FPS. A física roda a 60 Hz com interpolação ligada: a câmera do jogador é posicionada em `_process`, quem é teletransportado chama `reset_physics_interpolation()`, e os efeitos ficam sem interpolação.
 - Física a 60 Hz. O smoke acelera multiplicando ticks de física e `time_scale` pelo mesmo fator, então cada passo continua sendo 1/60 s.
-- Mapas e armas são dados em `content/`. Todo mapa novo precisa passar em `MapCheck.validate` (teste em `tests/unit/test_map.gd`).
+- Mapas e armas são dados em `content/` (`content/weapons.gd` tem preço, dano e prêmio por abate de cada item). Economia, inventário e cegueira são regras puras em `src/core`; o host é a autoridade de compras, granadas e dinheiro. Todo mapa novo precisa passar em `MapCheck.validate` (teste em `tests/unit/test_map.gd`).
 - Nenhuma dependência nova sem aprovação (inclui addons do Godot).
 - Sem comentários no código, a menos que pedido.
 

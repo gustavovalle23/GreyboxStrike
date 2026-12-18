@@ -32,8 +32,8 @@ func receive(pos: Vector3, yaw: float) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	weapon.tick(delta)
-	update_growth(delta)
+	loadout.tick(delta)
+	update_status(delta)
 	if smooth:
 		var k := minf(1.0, SMOOTH_RATE * delta)
 		global_position = global_position.lerp(target_pos, k)

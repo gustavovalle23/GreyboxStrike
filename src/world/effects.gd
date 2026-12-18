@@ -65,6 +65,39 @@ func tracer(from: Vector3, to: Vector3) -> void:
 	transient.append({"node": mesh, "left": TRACER_TIME})
 
 
+func explosion(pos: Vector3, radius: float) -> void:
+	_burst(pos, Color(1.0, 0.55, 0.15, 0.85), radius * 0.5, 0.35, Color(1.0, 0.6, 0.3), 8.0, radius * 2.0)
+	_burst(pos + Vector3(0, 0.6, 0), Color(0.3, 0.3, 0.3, 0.6), radius * 0.6, 0.9, Color.BLACK, 0.0, 0.0)
+
+
+func flash_burst(pos: Vector3) -> void:
+	_burst(pos, Color(1, 1, 1, 0.95), 1.2, 0.25, Color(1, 1, 0.95), 16.0, 30.0)
+
+
+func _burst(pos: Vector3, color: Color, end_radius: float, duration: float, light_color: Color, light_energy: float, light_range: float) -> void:
+	var mesh := MeshInstance3D.new()
+	var sphere := SphereMesh.new()
+	sphere.radius = 1.0
+	sphere.height = 2.0
+	mesh.mesh = sphere
+	var m := _unshaded(color)
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mesh.material_override = m
+	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mesh)
+	mesh.global_position = pos
+	mesh.scale = Vector3.ONE * 0.1
+	transient.append({"node": mesh, "left": duration, "total": duration, "burst": end_radius, "material": m})
+	if light_energy > 0.0:
+		var light := OmniLight3D.new()
+		light.light_color = light_color
+		light.light_energy = light_energy
+		light.omni_range = light_range
+		add_child(light)
+		light.global_position = pos + Vector3(0, 0.3, 0)
+		transient.append({"node": light, "left": duration, "total": duration, "light": light_energy})
+
+
 func _puff(pos: Vector3, material: StandardMaterial3D) -> void:
 	var mesh := MeshInstance3D.new()
 	var sphere := SphereMesh.new()
@@ -84,6 +117,12 @@ func _process(delta: float) -> void:
 		t.left -= delta
 		if t.get("grow", false):
 			t.node.scale = Vector3.ONE * (1.0 + (PUFF_TIME - t.left) * 6.0)
+		elif t.has("burst"):
+			var k: float = 1.0 - maxf(t.left, 0.0) / t.total
+			t.node.scale = Vector3.ONE * maxf(0.1, t.burst * sqrt(k))
+			t.material.albedo_color.a = (1.0 - k) * 0.9
+		elif t.has("light"):
+			t.node.light_energy = t.light * maxf(t.left, 0.0) / t.total
 		if t.left <= 0.0:
 			t.node.queue_free()
 			transient.remove_at(i)

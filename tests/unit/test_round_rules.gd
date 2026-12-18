@@ -60,3 +60,15 @@ func test_next_round_after_post_round_time() -> void:
 	var r = _live()
 	r.kill("x")
 	check_eq(r.tick(r.post_round_time + 0.01), "next")
+
+
+func test_buy_window_is_freeze_plus_start_of_round() -> void:
+	var r = RoundRules.new()
+	r.start_round({"a": "blue", "b": "red"})
+	check(r.can_buy(), "compra no congelamento")
+	r.tick(r.freeze_time + 0.01)
+	r.tick(r.buy_time - 1.0)
+	check(r.can_buy(), "ainda no começo da rodada")
+	r.tick(2.0)
+	check(not r.can_buy(), "janela fechada")
+	check_near(r.buy_time_left(), 0.0)

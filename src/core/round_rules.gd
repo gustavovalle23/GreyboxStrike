@@ -3,7 +3,8 @@ extends RefCounted
 const TEAMS := ["blue", "red"]
 
 var round_time := 115.0
-var freeze_time := 3.0
+var freeze_time := 5.0
+var buy_time := 15.0
 var post_round_time := 4.0
 var match_over_time := 7.0
 var rounds_to_win := 5
@@ -83,6 +84,18 @@ func count(team: String) -> int:
 		if alive[id] == team:
 			n += 1
 	return n
+
+
+func can_buy() -> bool:
+	return phase == "freeze" or (phase == "live" and round_time - time_left <= buy_time)
+
+
+func buy_time_left() -> float:
+	if phase == "freeze":
+		return phase_timer + buy_time
+	if phase == "live":
+		return maxf(0.0, buy_time - (round_time - time_left))
+	return 0.0
 
 
 func can_move() -> bool:

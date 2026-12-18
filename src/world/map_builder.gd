@@ -50,7 +50,6 @@ static func _environment(root: Node3D) -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.8
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	env.ssao_enabled = true
 	env.fog_enabled = true
 	env.fog_density = 0.004
 	env.fog_light_color = Color(0.7, 0.75, 0.82)
@@ -61,7 +60,8 @@ static func _environment(root: Node3D) -> void:
 	sun.rotation_degrees = Vector3(-55, 35, 0)
 	sun.light_energy = 1.2
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 80.0
+	sun.directional_shadow_max_distance = 60.0
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	root.add_child(sun)
 
 

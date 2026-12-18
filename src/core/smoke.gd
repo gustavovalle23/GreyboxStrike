@@ -4,6 +4,11 @@ const STEP_LIMIT := 3600
 const SCRIPT := [
 	{"wait": 20},
 	{"shot": "01_spawn"},
+	{"press": "buy", "frames": 6},
+	{"shot": "01b_buy_menu"},
+	{"call": "buy_utility"},
+	{"check": "bought"},
+	{"press": "buy", "frames": 4},
 	{"until": "live"},
 	{"hold": ["move_forward"], "frames": 70},
 	{"shot": "02_moving"},
@@ -17,6 +22,22 @@ const SCRIPT := [
 	{"shot": "04_reloading"},
 	{"wait": 160},
 	{"check": "reloaded"},
+	{"press": "slot_flash", "frames": 4},
+	{"shot": "04b_holding_flash"},
+	{"hold": ["fire"], "frames": 2},
+	{"wait": 6},
+	{"shot": "04c_flash_flying"},
+	{"wait": 120},
+	{"press": "slot_he", "frames": 4},
+	{"hold": ["fire"], "frames": 2},
+	{"wait": 100},
+	{"shot": "04d_he_exploded"},
+	{"check": "threw"},
+	{"call": "give_sniper"},
+	{"press": "aim", "frames": 6},
+	{"shot": "04e_scope"},
+	{"press": "aim", "frames": 4},
+	{"shot": "04f_sniper"},
 	{"until": "kill"},
 	{"wait": 2},
 	{"shot": "05_first_kill"},
@@ -38,6 +59,7 @@ var held: Array = []
 var errors: Array = []
 var start_pos := Vector3.ZERO
 var start_round := 0
+var round_at_over := -1
 var out_dir := ""
 
 
@@ -88,6 +110,9 @@ func _physics_process(_delta: float) -> void:
 		main.player.look(per.x, per.y)
 		if frames >= entry.frames:
 			_advance()
+	elif entry.has("call"):
+		call(entry.call)
+		_advance()
 	elif entry.has("check"):
 		_check(entry.check)
 		_advance()
@@ -102,9 +127,13 @@ func _reached(what: String) -> bool:
 		"kill":
 			return main.stats.kills > 0
 		"round_over":
-			return main.rules.phase != "live" and main.rules.phase != "freeze"
+			if main.rules.phase != "live" and main.rules.phase != "freeze":
+				round_at_over = main.rules.round_number
+				return true
+			return false
 		"next_round":
-			return main.rules.round_number > start_round
+			var base := round_at_over if round_at_over >= 0 else start_round
+			return main.rules.round_number > base
 	return false
 
 
@@ -113,10 +142,30 @@ func _check(what: String) -> void:
 		"moved":
 			if main.player.global_position.distance_to(start_pos) < 2.0:
 				errors.append("o jogador não se moveu")
+		"bought":
+			var l = main.player.loadout
+			if l.grenades.he != 1 or l.grenades.flash != 1:
+				errors.append("a compra não entregou as granadas (%s)" % str(l.grenades))
+			if main.player.money != 800 - 300 - 200:
+				errors.append("o dinheiro não foi descontado (%d)" % main.player.money)
+		"threw":
+			var g: Dictionary = main.player.loadout.grenades
+			if main.player.is_alive() and (g.he != 0 or g.flash != 0):
+				errors.append("o jogador não lançou as granadas (%s)" % str(g))
 		"reloaded":
 			var w = main.player.weapon
 			if main.player.is_alive() and w.ammo != w.magazine_size:
 				errors.append("a recarga não encheu o pente (%d)" % w.ammo)
+
+
+func buy_utility() -> void:
+	main.buy("he")
+	main.buy("flash")
+
+
+func give_sniper() -> void:
+	if main.player.is_alive():
+		main.player.loadout.give("sniper")
 
 
 func _hold(actions: Array) -> void:

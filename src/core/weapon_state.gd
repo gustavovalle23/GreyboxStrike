@@ -1,6 +1,15 @@
 extends RefCounted
 
+var id := ""
 var weapon_name := ""
+var semi_auto := false
+var unscoped_spread := 0.0
+var scope_fov := 0.0
+var speed_factor := 1.0
+var kill_reward := 300
+var spray: Array = []
+var spray_reset := 0.35
+var shot_index := 0
 var magazine_size := 30
 var reserve_max := 90
 var ammo := 30
@@ -21,10 +30,19 @@ var reload_left := 0.0
 var bloom := 0.0
 var since_shot := 0.0
 const BLOOM_HOLD := 0.2
+const CROUCH_SPRAY := 0.6
 
 
 func configure(def: Dictionary) -> void:
+	id = def.id
 	weapon_name = def.name
+	semi_auto = def.get("semi_auto", false)
+	unscoped_spread = def.get("unscoped_spread", 0.0)
+	scope_fov = def.get("scope_fov", 0.0)
+	speed_factor = def.get("speed_factor", 1.0)
+	kill_reward = def.get("kill_reward", 300)
+	spray = def.get("spray", [])
+	spray_reset = def.get("spray_reset", 0.35)
 	magazine_size = def.magazine
 	reserve_max = def.reserve
 	fire_interval = def.fire_interval
@@ -46,11 +64,14 @@ func refill() -> void:
 	cooldown = 0.0
 	reload_left = 0.0
 	bloom = 0.0
+	shot_index = 0
 
 
 func tick(dt: float) -> void:
 	cooldown = maxf(0.0, cooldown - dt)
 	since_shot += dt
+	if since_shot > spray_reset:
+		shot_index = 0
 	if since_shot > BLOOM_HOLD:
 		bloom = maxf(0.0, bloom - spread_recovery * dt)
 	if reload_left > 0.0:
@@ -75,6 +96,9 @@ func fire() -> bool:
 		return false
 	ammo -= 1
 	cooldown = fire_interval
+	if since_shot > spray_reset:
+		shot_index = 0
+	shot_index += 1
 	since_shot = 0.0
 	bloom = minf(spread_max, bloom + spread_per_shot)
 	return true
@@ -87,8 +111,29 @@ func start_reload() -> bool:
 	return true
 
 
-func spread(moving: float, crouching: bool, airborne: bool) -> float:
+func has_spray() -> bool:
+	return not spray.is_empty()
+
+
+func spray_at(shots: int, crouching: bool = false) -> Vector2:
+	var total := Vector2.ZERO
+	for i in mini(shots, spray.size()):
+		total += spray[i]
+	return total * (CROUCH_SPRAY if crouching else 1.0)
+
+
+func last_shot_spray(crouching: bool = false) -> Vector2:
+	return spray_at(shot_index, crouching)
+
+
+func has_scope() -> bool:
+	return scope_fov > 0.0
+
+
+func spread(moving: float, crouching: bool, airborne: bool, scoped: bool = false) -> float:
 	var s := spread_base + bloom + spread_move * clampf(moving, 0.0, 1.0)
+	if has_scope() and not scoped:
+		s += unscoped_spread
 	if airborne:
 		s += spread_move * 2.0
 	if crouching:

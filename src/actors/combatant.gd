@@ -1,7 +1,7 @@
 extends CharacterBody3D
 
 const Health = preload("res://src/core/health.gd")
-const WeaponState = preload("res://src/core/weapon_state.gd")
+const Loadout = preload("res://src/core/loadout.gd")
 const Weapons = preload("res://content/weapons.gd")
 const Growth = preload("res://src/core/growth.gd")
 
@@ -17,13 +17,28 @@ const BODY_HEIGHT := 1.45
 const HEAD_RADIUS := 0.21
 const HEAD_Y := 1.63
 const GROW_LIFT := 0.05
+const GUN_SHAPES := {
+	"rifle": Vector3(0.08, 0.1, 0.7),
+	"sniper": Vector3(0.07, 0.1, 1.05),
+	"pistol": Vector3(0.06, 0.1, 0.28),
+	"he": Vector3(0.12, 0.14, 0.12),
+	"flash": Vector3(0.12, 0.14, 0.12),
+}
 const TEAM_COLORS := {"blue": Color(0.25, 0.45, 0.85), "red": Color(0.85, 0.3, 0.25)}
 
 var actor_id := ""
 var team := ""
 var display_name := ""
 var health = Health.new()
-var weapon = WeaponState.new()
+var loadout = Loadout.new()
+var weapon:
+	get:
+		return loadout.gun()
+var money := 0
+var blind_left := 0.0
+var remote_weapon := ""
+var shown_weapon := ""
+var gun_mesh: BoxMesh
 var game: Node
 var frozen := true
 var kills := 0
@@ -45,7 +60,6 @@ func setup(id: String, team_name: String, label: String, main: Node) -> void:
 	display_name = label
 	game = main
 	name = id
-	weapon.configure(Weapons.RIFLE)
 	collision_layer = LAYER_ACTORS
 	collision_mask = LAYER_WORLD | LAYER_ACTORS
 	floor_snap_length = 0.3
@@ -82,6 +96,30 @@ func fits_size(value: float) -> bool:
 	return get_world_3d().direct_space_state.intersect_shape(query, 1).is_empty()
 
 
+func held_weapon() -> String:
+	return remote_weapon if remote_weapon != "" else loadout.held_id()
+
+
+func blind(seconds: float) -> void:
+	blind_left = maxf(blind_left, seconds)
+
+
+func is_blind() -> bool:
+	return blind_left > 0.25
+
+
+func look_direction() -> Vector3:
+	return forward()
+
+
+func update_status(delta: float) -> void:
+	blind_left = maxf(0.0, blind_left - delta)
+	update_growth(delta)
+	if gun_mesh and held_weapon() != shown_weapon:
+		shown_weapon = held_weapon()
+		gun_mesh.size = GUN_SHAPES.get(shown_weapon, GUN_SHAPES.rifle)
+
+
 func update_growth(delta: float) -> void:
 	var target: float = growth.target_size()
 	if target > size and is_alive() and fits_size(target):
@@ -91,7 +129,10 @@ func update_growth(delta: float) -> void:
 
 
 func speed_factor() -> float:
-	return Growth.speed_factor(size)
+	var f: float = Growth.speed_factor(size)
+	if not loadout.holding_grenade():
+		f *= weapon.speed_factor
+	return f
 
 
 func build_body_visual() -> void:
@@ -121,8 +162,8 @@ func build_body_visual() -> void:
 	visor.material_override = _material(Color(0.1, 0.1, 0.12))
 	visual.add_child(visor)
 	var gun := MeshInstance3D.new()
-	var gun_mesh := BoxMesh.new()
-	gun_mesh.size = Vector3(0.08, 0.1, 0.7)
+	gun_mesh = BoxMesh.new()
+	gun_mesh.size = GUN_SHAPES.pistol
 	gun.mesh = gun_mesh
 	gun.position = Vector3(0.22, 1.2, -0.4)
 	gun.material_override = _material(Color(0.15, 0.15, 0.16))
@@ -171,6 +212,8 @@ func apply_gravity(delta: float) -> void:
 
 func die() -> void:
 	down = true
+	loadout.lose_all()
+	blind_left = 0.0
 	deaths += 1
 	collision_layer = 0
 	velocity = Vector3.ZERO
@@ -183,9 +226,11 @@ func respawn(pos: Vector3, yaw: float) -> void:
 	global_position = pos
 	rotation = Vector3(0, yaw, 0)
 	velocity = Vector3.ZERO
+	reset_physics_interpolation()
 	down = false
 	health.reset()
-	weapon.refill()
+	loadout.refill()
+	blind_left = 0.0
 	collision_layer = LAYER_ACTORS
 	frozen = true
 	growth.reset()
