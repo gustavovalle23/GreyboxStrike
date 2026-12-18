@@ -2,110 +2,302 @@ extends Node3D
 
 const InputSetup = preload("res://src/core/input_setup.gd")
 const RoundRules = preload("res://src/core/round_rules.gd")
+const Lineup = preload("res://src/core/lineup.gd")
 const MapBuilder = preload("res://src/world/map_builder.gd")
 const Waypoints = preload("res://src/ai/waypoints.gd")
 const Effects = preload("res://src/world/effects.gd")
 const Hud = preload("res://src/ui/hud.gd")
+const Menu = preload("res://src/ui/menu.gd")
 const PlayerScript = preload("res://src/actors/player.gd")
 const BotScript = preload("res://src/actors/bot.gd")
+const PuppetScript = preload("res://src/actors/puppet.gd")
 const Smoke = preload("res://src/core/smoke.gd")
+const Session = preload("res://src/net/session.gd")
+const Snapshot = preload("res://src/net/snapshot.gd")
+const NetTest = preload("res://src/net/net_test.gd")
 const Warehouse = preload("res://content/maps/warehouse.gd")
 
 const SIGHT_RANGE := 40.0
 const SIGHT_FOV := 0.5
 const CLOSE_RANGE := 4.0
-const ROSTER := {
-	"blue": ["Ana", "Bruno", "Carla", "Davi"],
-	"red": ["Elias", "Fábio", "Gil", "Helena", "Íris"],
-}
+const BOT_SEED := 11
+const SEND_EVERY := 2
+const SIM_LIMIT := 60 * 60 * 5
+const HIT_NONE := 0
+const HIT_WALL := 1
+const HIT_FLESH := 2
 
 var map: Dictionary = Warehouse.DATA
 var rules = RoundRules.new()
 var waypoints
 var effects
 var hud
+var menu
+var menu_camera: Camera3D
+var net
+var net_test
 var player
 var actors: Array = []
+var by_id := {}
+var lineup: Array = []
 var mode := "play"
+var autostart := 0
+var frame := 0
 var stats := {"kills": 0, "shots": 0, "rounds": 0, "growths": 0, "max_size": 1.0}
+var net_stats := {"snapshots": 0, "shot_fx": 0, "client_states": 0, "client_shots": 0, "kills": 0}
 var sim_frames := 0
 var trace := false
-const SIM_LIMIT := 60 * 60 * 5
 
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
-	if "--smoke" in args:
-		mode = "smoke"
-		_speed_up(args)
-	elif "--simulate" in args:
-		mode = "simulate"
-		trace = "--trace" in args
 	InputSetup.ensure()
 	MapBuilder.build(self, map)
 	waypoints = Waypoints.new(map)
 	effects = Effects.new()
 	add_child(effects)
-	_spawn_actors()
-	if mode != "simulate":
-		hud = Hud.new()
-		add_child(hud)
-	if mode == "play":
-		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	if mode == "smoke":
-		var smoke := Smoke.new()
-		smoke.main = self
-		add_child(smoke)
-	_start_round()
+	net = Session.new()
+	net.name = "Net"
+	net.main = self
+	add_child(net)
+	net.match_begun.connect(_begin_match)
+	net.ended.connect(_on_net_ended)
+	net.lobby_changed.connect(_on_lobby_changed)
+	net.connected.connect(_on_connected)
+	if "--smoke" in args:
+		mode = "smoke"
+		_speed_up(args, 20)
+		_begin_offline()
+	elif "--simulate" in args:
+		mode = "simulate"
+		trace = "--trace" in args
+		_begin_offline()
+	elif not Engine.has_meta("menu_message") and (_arg(args, "--host") != null or _arg(args, "--join") != null):
+		_start_net_from_args(args)
+	else:
+		_show_menu(Engine.get_meta("menu_message", ""))
 
 
-func _speed_up(args: PackedStringArray) -> void:
-	var factor := 20
+static func _arg(args: PackedStringArray, flag: String):
 	for a in args:
-		if a.begins_with("--speed="):
-			factor = maxi(1, int(a.trim_prefix("--speed=")))
+		if a == flag:
+			return ""
+		if a.begins_with(flag + "="):
+			return a.trim_prefix(flag + "=")
+	return null
+
+
+func _speed_up(args: PackedStringArray, fallback: int) -> void:
+	var value = _arg(args, "--speed")
+	var factor := fallback if value == null else maxi(1, int(value))
+	if factor <= 1:
+		return
 	Engine.physics_ticks_per_second = 60 * factor
 	Engine.max_physics_steps_per_frame = 4 * factor
 	Engine.time_scale = factor
 
 
+func _start_net_from_args(args: PackedStringArray) -> void:
+	_speed_up(args, 1)
+	var port_arg = _arg(args, "--port")
+	var port: int = Session.DEFAULT_PORT if port_arg == null else int(port_arg)
+	var name_arg = _arg(args, "--name")
+	var player_name: String = "Jogador" if name_arg == null else name_arg
+	if "--net-test" in args:
+		net_test = NetTest.new()
+		net_test.main = self
+		add_child(net_test)
+	else:
+		_show_menu("")
+		menu.name_edit.text = player_name
+	var host_arg = _arg(args, "--host")
+	if host_arg != null:
+		var auto_arg = _arg(args, "--autostart")
+		autostart = 0 if auto_arg == null else int(auto_arg)
+		_host(player_name, port)
+	else:
+		var target := Menu.parse_address(_arg(args, "--join"), port)
+		_join(player_name, target[0], target[1])
+
+
+func _show_menu(message: String) -> void:
+	Engine.remove_meta("menu_message")
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	menu_camera = Camera3D.new()
+	add_child(menu_camera)
+	menu_camera.position = Vector3(0, 30, 30)
+	menu_camera.look_at(Vector3.ZERO, Vector3.UP)
+	menu_camera.current = true
+	menu = Menu.new()
+	menu.default_port = Session.DEFAULT_PORT
+	add_child(menu)
+	menu.show_status(message)
+	menu.offline_chosen.connect(func():
+		mode = "play"
+		_begin_offline())
+	menu.host_chosen.connect(_host)
+	menu.join_chosen.connect(_join)
+	menu.start_chosen.connect(func(): net.start_match())
+	menu.back_chosen.connect(func(): _return_to_menu(""))
+
+
+func _host(player_name: String, port: int) -> void:
+	var err: String = net.host(port, player_name)
+	if err != "":
+		_fail_or_show(err)
+		return
+	mode = "host"
+	if menu:
+		var ips := Menu.local_addresses()
+		var where := ", ".join(ips) if not ips.is_empty() else "seu IP"
+		menu.show_lobby(true, "Partida aberta. Seus amigos entram com: %s (porta %d)." % [where, port])
+		menu.set_players(net.players)
+
+
+func _join(player_name: String, address: String, port: int) -> void:
+	var err: String = net.join(address, port, player_name)
+	if err != "":
+		_fail_or_show(err)
+		return
+	mode = "client"
+	if menu:
+		menu.show_lobby(false, "Conectando a %s:%d…" % [address, port])
+
+
+func _on_connected() -> void:
+	if menu:
+		menu.show_lobby(false, "Conectado. Aguardando o host iniciar a partida.")
+
+
+func _on_lobby_changed(players: Array) -> void:
+	if menu:
+		menu.set_players(players)
+	if net.is_host() and autostart > 0 and players.size() >= autostart + 1:
+		net.start_match()
+
+
+func _fail_or_show(message: String) -> void:
+	if net_test:
+		net_test.fail(message)
+	elif menu:
+		menu.show_status(message)
+
+
+func _on_net_ended(reason: String) -> void:
+	if net_test:
+		net_test.connection_ended(reason)
+		return
+	_return_to_menu(reason)
+
+
+func _return_to_menu(reason: String) -> void:
+	net.close()
+	Engine.set_meta("menu_message", reason)
+	get_tree().reload_current_scene()
+
+
+func is_host() -> bool:
+	return mode == "host"
+
+
+func is_client() -> bool:
+	return mode == "client"
+
+
+func _begin_offline() -> void:
+	var humans := [] if mode == "simulate" else [{"peer": 1, "name": "Você"}]
+	_begin_match(Lineup.build(humans))
+
+
+func _begin_match(new_lineup: Array) -> void:
+	if menu:
+		menu.queue_free()
+		menu = null
+	if menu_camera:
+		menu_camera.queue_free()
+		menu_camera = null
+	lineup = new_lineup
+	_spawn_actors()
+	if mode != "simulate":
+		hud = Hud.new()
+		add_child(hud)
+	if mode != "simulate" and mode != "smoke" and not net_test:
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+	if mode == "smoke":
+		var smoke := Smoke.new()
+		smoke.main = self
+		add_child(smoke)
+	if not is_client():
+		_start_round()
+
+
 func _spawn_actors() -> void:
-	var seed_value := 11
-	for team in ["blue", "red"]:
-		var names: Array = ROSTER[team].duplicate()
-		if team == "blue":
-			if mode == "simulate":
-				names.append("Zeca")
-			else:
-				player = PlayerScript.new()
-				player.setup("player", "blue", "Você", self)
-				add_child(player)
-				actors.append(player)
-		for label in names:
-			var bot := BotScript.new()
-			bot.setup(label.to_lower(), team, label, self)
-			add_child(bot)
-			bot.setup_brain(waypoints, map, seed_value)
+	var me := multiplayer.get_unique_id()
+	var seed_value := BOT_SEED
+	for e in lineup:
+		var actor
+		if e.peer != 0 and e.peer == me:
+			actor = PlayerScript.new()
+		elif e.peer == 0 and not is_client():
+			actor = BotScript.new()
+		else:
+			actor = PuppetScript.new()
+		actor.setup(e.id, e.team, e.label, self)
+		actor.peer = e.peer
+		add_child(actor)
+		if actor.has_method("setup_brain"):
+			actor.setup_brain(waypoints, map, seed_value)
 			seed_value += 1
-			actors.append(bot)
+		elif actor.has_method("setup_puppet"):
+			actor.setup_puppet(is_client(), e.peer != 0)
+		else:
+			player = actor
+		actors.append(actor)
+		by_id[e.id] = actor
 
 
-func _start_round() -> void:
+func _respawn_all() -> void:
 	effects.clear()
-	var roster := {}
 	var counters := {"blue": 0, "red": 0}
 	for a in actors:
 		var i: int = counters[a.team]
 		counters[a.team] += 1
 		var yaw := -PI / 2 if a.team == "blue" else PI / 2
 		a.respawn(map.spawns[a.team][i], yaw)
+
+
+func _roster() -> Dictionary:
+	var roster := {}
+	for a in actors:
 		roster[a.actor_id] = a.team
-	rules.start_round(roster)
+	return roster
+
+
+func _start_round() -> void:
+	_respawn_all()
+	rules.start_round(_roster())
+	_announce_round()
+	_broadcast("start", [rules.round_number])
+
+
+func _announce_round() -> void:
 	if hud:
 		hud.message("Rodada %d" % rules.round_number, "", rules.freeze_time)
 
 
+func _broadcast(event: String, data: Array) -> void:
+	if is_host():
+		net.phase_event.rpc(event, data)
+
+
 func _physics_process(delta: float) -> void:
+	if actors.is_empty():
+		return
+	frame += 1
+	if is_client():
+		if player and frame % SEND_EVERY == 0:
+			net.client_state.rpc_id(1, rules.round_number, player.global_position, player.rotation.y)
+		return
 	var event: String = rules.tick(delta)
 	for a in actors:
 		stats.max_size = maxf(stats.max_size, a.size)
@@ -120,22 +312,39 @@ func _physics_process(delta: float) -> void:
 		"round_over":
 			_round_over()
 		"live":
-			for a in actors:
-				a.frozen = false
-			if hud:
-				hud.message("Vai!", "", 1.0)
+			_go_live()
+			_broadcast("live", [])
 		"next":
 			_start_round()
 		"match_over":
 			var w: String = rules.match_winner()
-			if hud:
-				hud.message("%s VENCE A PARTIDA" % hud.TEAM_NAMES[w], w, rules.match_over_time)
+			_show_match_over(w)
+			_broadcast("match_over", [w])
 		"restart":
 			rules.reset_match()
 			for a in actors:
 				a.kills = 0
 				a.deaths = 0
 			_start_round()
+	if is_host() and frame % SEND_EVERY == 0:
+		net.snapshot.rpc(_pack_snapshot())
+
+
+func _go_live() -> void:
+	for a in actors:
+		a.frozen = false
+	if hud:
+		hud.message("Vai!", "", 1.0)
+
+
+func _show_round_winner(w: String) -> void:
+	if hud:
+		hud.message("%s venceu a rodada" % hud.TEAM_NAMES[w], w, rules.post_round_time)
+
+
+func _show_match_over(w: String) -> void:
+	if hud:
+		hud.message("%s VENCE A PARTIDA" % hud.TEAM_NAMES[w], w, rules.match_over_time)
 
 
 func _process(delta: float) -> void:
@@ -144,7 +353,7 @@ func _process(delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if mode != "play":
+	if mode == "smoke" or mode == "simulate" or actors.is_empty() or net_test:
 		return
 	if event.is_action_pressed("pause"):
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -181,17 +390,34 @@ func visible_enemy(viewer) -> Node:
 
 func shoot(shooter, from: Vector3, dir: Vector3, muzzle: Vector3) -> void:
 	stats.shots += 1
+	if is_client():
+		net.request_shot.rpc_id(1, from, dir, muzzle)
+		_shot_effects(shooter, from, dir, muzzle)
+		return
 	var to: Vector3 = from + dir * shooter.weapon.max_range
 	var hit := ray(from, to, shooter)
 	var end: Vector3 = to
+	var kind := HIT_NONE
 	if hit:
 		end = hit.position
 		var target = hit.collider
 		var flesh: bool = target.has_method("hit_zone")
+		kind = HIT_FLESH if flesh else HIT_WALL
 		effects.impact(hit.position, hit.normal, flesh)
 		if flesh and target.team != shooter.team and target.is_alive():
 			_damage(shooter, target, target.hit_zone(hit.shape, hit.position.y))
 	effects.tracer(muzzle, end)
+	if is_host():
+		net.shot_fx.rpc(shooter.actor_id, muzzle, end, hit.get("position", end), hit.get("normal", Vector3.UP), kind)
+
+
+func _shot_effects(shooter, from: Vector3, dir: Vector3, muzzle: Vector3) -> void:
+	var to: Vector3 = from + dir * shooter.weapon.max_range
+	var hit := ray(from, to, shooter)
+	if hit:
+		effects.impact(hit.position, hit.normal, hit.collider.has_method("hit_zone"))
+		to = hit.position
+	effects.tracer(muzzle, to)
 
 
 func _damage(shooter, target, zone: String) -> void:
@@ -201,6 +427,8 @@ func _damage(shooter, target, zone: String) -> void:
 	var killed: bool = target.health.is_dead()
 	if shooter == player and hud:
 		hud.hit_confirmed(killed)
+	elif is_host() and shooter.peer > 1:
+		net.hit_event.rpc_id(shooter.peer, killed)
 	if not killed:
 		return
 	shooter.kills += 1
@@ -209,23 +437,166 @@ func _damage(shooter, target, zone: String) -> void:
 	shooter.growth.add_kill()
 	target.die()
 	var grew: bool = shooter.growth.level() > level_before
+	var new_size: float = shooter.growth.target_size() if grew else 0.0
 	if grew:
 		stats.growths += 1
 	if hud:
 		hud.kill(shooter, target, zone)
 		if grew:
-			hud.grew(shooter)
+			hud.grew(shooter, new_size)
+	if is_host():
+		net.kill_event.rpc(shooter.actor_id, target.actor_id, zone, new_size)
 	if rules.kill(target.actor_id) == "round_over":
 		_round_over()
 
 
 func _round_over() -> void:
 	stats.rounds += 1
-	if hud:
-		var w: String = rules.winner
-		hud.message("%s venceu a rodada" % hud.TEAM_NAMES[w], w, rules.post_round_time)
+	_show_round_winner(rules.winner)
+	_broadcast("round_over", [rules.winner])
 	if mode == "simulate":
 		_finish_simulation()
+
+
+func _pack_snapshot() -> Array:
+	var list := []
+	for a in actors:
+		list.append(Snapshot.pack_actor(a.actor_id, a.global_position, a.rotation.y, a.health.hp, a.size, a.kills, a.deaths))
+	return [Snapshot.pack_rules(rules), list]
+
+
+func net_client_state(peer: int, round_number: int, pos: Vector3, yaw: float) -> void:
+	net_stats.client_states += 1
+	if round_number != rules.round_number:
+		return
+	var a = by_id.get(Lineup.human_id(peer))
+	if a and a.has_method("receive") and a.is_alive():
+		a.receive(pos, yaw)
+
+
+func net_request_shot(peer: int, from: Vector3, dir: Vector3, muzzle: Vector3) -> void:
+	net_stats.client_shots += 1
+	var a = by_id.get(Lineup.human_id(peer))
+	if a == null or not a.can_act() or dir.length() < 0.5:
+		return
+	shoot(a, from, dir.normalized(), muzzle)
+
+
+func net_bye(peer: int) -> void:
+	if net_test:
+		net_test.client_left(peer)
+
+
+func net_player_left(peer: int) -> void:
+	var id := Lineup.human_id(peer)
+	var old = by_id.get(id)
+	if old == null:
+		return
+	var index := actors.find(old)
+	var bot = BotScript.new()
+	old.name = id + "_saiu"
+	bot.setup(id, old.team, old.display_name, self)
+	bot.peer = 0
+	add_child(bot)
+	bot.setup_brain(waypoints, map, BOT_SEED + 50 + index)
+	bot.global_transform = old.global_transform
+	bot.health.hp = old.health.hp
+	bot.frozen = old.frozen
+	bot.growth.round_kills = old.growth.round_kills
+	bot.apply_size(old.size)
+	bot.brain.reset(bot.global_position)
+	if old.down:
+		bot.die()
+	bot.kills = old.kills
+	bot.deaths = old.deaths
+	old.queue_free()
+	actors[index] = bot
+	by_id[id] = bot
+	var text := "%s saiu — um bot assumiu" % old.display_name
+	if hud:
+		hud.note(text)
+	net.notice.rpc(text)
+
+
+func net_snapshot(data: Array) -> void:
+	if actors.is_empty() or Snapshot.round_of(data[0]) != rules.round_number:
+		return
+	net_stats.snapshots += 1
+	Snapshot.unpack_rules(data[0], rules)
+	for packed in data[1]:
+		var s := Snapshot.unpack_actor(packed)
+		var a = by_id.get(s.id)
+		if a == null:
+			continue
+		if a == player:
+			if s.hp < a.health.hp and hud:
+				hud.damaged(a.health.hp - s.hp)
+		else:
+			a.receive(s.pos, s.yaw)
+		if not a.down:
+			a.health.hp = s.hp
+		if absf(a.size - s.size) > 0.001:
+			a.apply_size(s.size)
+		a.kills = s.kills
+		a.deaths = s.deaths
+
+
+func net_shot_fx(shooter_id: String, muzzle: Vector3, end: Vector3, hit_pos: Vector3, hit_normal: Vector3, hit_kind: int) -> void:
+	net_stats.shot_fx += 1
+	if player and shooter_id == player.actor_id:
+		return
+	if hit_kind != HIT_NONE:
+		effects.impact(hit_pos, hit_normal, hit_kind == HIT_FLESH)
+	effects.tracer(muzzle, end)
+
+
+func net_kill(shooter_id: String, target_id: String, zone: String, grew_to: float) -> void:
+	net_stats.kills += 1
+	var shooter = by_id.get(shooter_id)
+	var target = by_id.get(target_id)
+	if shooter == null or target == null:
+		return
+	target.health.hp = 0.0
+	if not target.down:
+		target.die()
+	rules.alive.erase(target_id)
+	if hud:
+		hud.kill(shooter, target, zone)
+		if grew_to > 0.0:
+			hud.grew(shooter, grew_to)
+
+
+func net_hit(killed: bool) -> void:
+	if hud:
+		hud.hit_confirmed(killed)
+
+
+func net_phase(event: String, data: Array) -> void:
+	if actors.is_empty():
+		return
+	match event:
+		"start":
+			rules.round_number = data[0]
+			rules.phase = "freeze"
+			rules.phase_timer = rules.freeze_time
+			rules.time_left = rules.round_time
+			rules.alive = _roster()
+			_respawn_all()
+			_announce_round()
+		"live":
+			rules.phase = "live"
+			_go_live()
+		"round_over":
+			rules.phase = "over"
+			rules.winner = data[0]
+			_show_round_winner(data[0])
+		"match_over":
+			_show_match_over(data[0])
+
+
+func net_notice(text: String) -> void:
+	if hud:
+		hud.note(text)
 
 
 func _trace() -> void:

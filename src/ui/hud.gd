@@ -99,8 +99,12 @@ func kill(killer, victim, zone: String) -> void:
 	_feed_line("%s  ▸  %s%s" % [killer.display_name, victim.display_name, tag], killer.team)
 
 
-func grew(actor) -> void:
-	_feed_line("%s cresceu  ▲ %.2f×" % [actor.display_name, actor.growth.target_size()], actor.team)
+func grew(actor, new_size: float) -> void:
+	_feed_line("%s cresceu  ▲ %.2f×" % [actor.display_name, new_size], actor.team)
+
+
+func note(text: String) -> void:
+	_feed_line(text, "")
 
 
 func _feed_line(text: String, team: String) -> void:

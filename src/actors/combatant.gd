@@ -29,6 +29,8 @@ var frozen := true
 var kills := 0
 var deaths := 0
 var visual: Node3D
+var peer := 0
+var down := false
 var growth = Growth.new()
 var size := 1.0
 var body_capsule: CapsuleShape3D
@@ -168,6 +170,7 @@ func apply_gravity(delta: float) -> void:
 
 
 func die() -> void:
+	down = true
 	deaths += 1
 	collision_layer = 0
 	velocity = Vector3.ZERO
@@ -180,6 +183,7 @@ func respawn(pos: Vector3, yaw: float) -> void:
 	global_position = pos
 	rotation = Vector3(0, yaw, 0)
 	velocity = Vector3.ZERO
+	down = false
 	health.reset()
 	weapon.refill()
 	collision_layer = LAYER_ACTORS
